@@ -61,7 +61,12 @@ class ClassifierService:
 
                 self.reporter.email_start(index, total, header.subject, header.from_)
 
-                signals = extract_security_signals(header.headers)
+                signals = extract_security_signals(
+                    header.headers,
+                    subject=header.subject,
+                    from_header=header.from_,
+                    known_brands=self.rule_engine.config.known_brands,
+                )
                 category, score, forced, rule_or_stage = self.rule_engine.classify_with_audit(header, signals=signals)
                 confidence = "high"
 
@@ -69,7 +74,13 @@ class ClassifierService:
                     self.reporter.llm_request(score, forced=forced)
                     try:
                         body_preview = self.mail_client.get_email_body_preview(header.uid)
-                        signals = extract_security_signals(header.headers, body_text=body_preview)
+                        signals = extract_security_signals(
+                            header.headers,
+                            body_text=body_preview,
+                            subject=header.subject,
+                            from_header=header.from_,
+                            known_brands=self.rule_engine.config.known_brands,
+                        )
 
                         t0 = perf_counter()
                         llm_result = self.llm_provider.classify_email(
@@ -119,6 +130,20 @@ class ClassifierService:
                 else:
                     explanation = EXPLICACION_REGLAS_LOCALES
                     self.reporter.classified_by_rules(category, score)
+
+                if (
+                    category != Category.PELIGROSO
+                    and rule_or_stage != "rule:whitelist"
+                    and signals.has_fraud_indicators
+                ):
+                    category = Category.PELIGROSO
+                    explanation = (
+                        f"{explanation} [Nota: Discrepancia entre la marca citada y el "
+                        f"dominio del remitente con peticion de accion; reasignado a "
+                        f"PELIGROSO por indicios de suplantacion.]"
+                    )
+                    rule_or_stage = "guardrail:upgraded_fraud_evidence"
+                    confidence = "high"
 
                 record = {
                     "header": header,

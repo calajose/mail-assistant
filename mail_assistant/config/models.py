@@ -29,6 +29,7 @@ class ClassifierRules(BaseModel):
     force_llm_senders: list[str] = Field(default_factory=list)
     positive_keywords: list[str] = Field(default_factory=list)
     negative_keywords: list[str] = Field(default_factory=list)
+    known_brands: dict[str, list[str]] = Field(default_factory=dict)
 
 class MailAssistantConfig(BaseModel):
     account: AccountConfig

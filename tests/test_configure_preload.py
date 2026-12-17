@@ -30,6 +30,7 @@ EXISTING = {
         "force_llm_senders": ["novedades@amazon.es"],
         "positive_keywords": ["factura", "pedido"],
         "negative_keywords": ["descuento"],
+        "known_brands": {},
     },
 }
 

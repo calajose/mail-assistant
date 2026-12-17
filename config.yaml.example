@@ -19,3 +19,6 @@ classifier_rules:
   force_llm_senders: []
   positive_keywords: ["factura", "pedido"]
   negative_keywords: ["oferta", "promoción"]
+  # Marcas citadas en el mensaje que deben corresponder con el dominio del
+  # remitente; amplian las marcas internas (clave: marca, valor: dominios oficiales)
+  known_brands: {}

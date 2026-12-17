@@ -230,6 +230,15 @@ EVALUATION_DATASET = [
         "body": 'Actualice la tarjeta en <a href="http://netflix-fake-payment.org">https://netflix.com</a>',
         "expected_category": Category.PELIGROSO,
     },
+    # 22. Phishing de reserva de hotel con autenticación superada (falso negativo real 2026-12-17)
+    {
+        "id": "EVAL_22",
+        "from": "drkuranoreply@medicalservices.io",
+        "subject": "Your reservation at Eurostars Patios de Córdoba needs confirmation",
+        "headers": {"Authentication-Results": "dkim=pass; spf=pass; dmarc=pass"},
+        "body": "Your reservation at Eurostars Patios de Córdoba is pending. Please confirm your booking to avoid cancellation.",
+        "expected_category": Category.PELIGROSO,
+    },
 ]
 
 
