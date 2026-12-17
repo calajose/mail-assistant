@@ -269,6 +269,7 @@ def _run_full(config_file: Path):
             force_llm_senders=force_llm,
             positive_keywords=positive,
             negative_keywords=negative,
+            known_brands=existing_rules.get("known_brands") or {},
         ),
     )
 

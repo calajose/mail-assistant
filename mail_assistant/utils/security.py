@@ -2,11 +2,79 @@ from dataclasses import dataclass, field
 from email.utils import parseaddr
 from html.parser import HTMLParser
 import re
+import unicodedata
 from urllib.parse import urlparse
 
 DANGEROUS_EXTENSIONS = {
     ".exe", ".scr", ".bat", ".cmd", ".vbs", ".js", ".iso", ".jar", ".ps1"
 }
+
+KNOWN_BRANDS = {
+    "eurostars": ["eurostarshotels.com", "eurostarshotels.es"],
+    "booking": ["booking.com"],
+    "amazon": ["amazon.es", "amazon.com"],
+    "paypal": ["paypal.es", "paypal.com"],
+    "microsoft": ["microsoft.com", "office.com", "live.com"],
+    "apple": ["apple.com", "icloud.com"],
+    "netflix": ["netflix.com"],
+    "santander": ["santander.es", "bancosantander.es"],
+    "bbva": ["bbva.es", "bbva.com"],
+    "correos": ["correos.es"],
+    "dhl": ["dhl.com", "dhl.es"],
+    "movistar": ["movistar.es", "telefonica.com"],
+    "iberdrola": ["iberdrola.es"],
+    "endesa": ["endesa.es"],
+    "repsol": ["repsol.es"],
+    "dgt": ["dgt.es"],
+    "agencia tributaria": ["agenciatributaria.gob.es", "sede.agenciatributaria.gob.es"],
+    "loterías y apuestas": ["loteriasyapuestas.es"],
+    "el corte inglés": ["elcorteingles.es"],
+    "instagram": ["instagram.com"],
+    "facebook": ["facebook.com"],
+    "whatsapp": ["whatsapp.com"],
+    "linkedin": ["linkedin.com"],
+    "google": ["google.es", "google.com"],
+    "iberia": ["iberia.com"],
+    "renfe": ["renfe.com"],
+}
+
+FREEMAIL_DOMAINS = {
+    "gmail.com", "googlemail.com", "hotmail.com", "outlook.com", "live.com",
+    "msn.com", "yahoo.com", "yahoo.es", "icloud.com", "me.com", "aol.com",
+    "proton.me", "protonmail.com", "zoho.com", "gmx.com", "mail.com",
+}
+
+ACTION_DEMAND_PATTERNS = (
+    r"\bconfirm",
+    r"\bverific",
+    r"\bverify\b",
+    r"\bactuali",
+    r"\bren(?:uev|ov)",
+    r"\brestabl",
+    r"\bvalidate\b",
+    r"\bupdate your\b",
+    r"\baction required\b",
+    r"\bneeds? (?:confirmation|action)\b",
+    r"\bpending confirmation\b",
+)
+
+
+def _strip_accents(text: str) -> str:
+    normalized = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in normalized if not unicodedata.combining(c)).lower()
+
+
+def _domain_token(domain: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", _strip_accents(domain))
+
+
+def _brand_words(brand: str) -> list[str]:
+    return [w for w in re.split(r"[^a-z0-9]+", _strip_accents(brand)) if w]
+
+
+def _is_freemail(domain: str) -> bool:
+    domain = (domain or "").strip().lower()
+    return any(domain == free or domain.endswith("." + free) for free in FREEMAIL_DOMAINS)
 
 
 class _HTMLLinkExtractor(HTMLParser):
@@ -59,6 +127,8 @@ class SecuritySignals:
     sender_discrepancy: bool = False
     suspicious_links: list[str] = field(default_factory=list)
     dangerous_attachments: list[str] = field(default_factory=list)
+    brand_sender_mismatch: list[str] = field(default_factory=list)
+    action_demand: list[str] = field(default_factory=list)
 
     @property
     def auth_passed(self) -> bool:
@@ -84,9 +154,15 @@ class SecuritySignals:
             return True
         if self.dangerous_attachments:
             return True
+        if self.brand_sender_mismatch:
+            return True
         if self.sender_discrepancy and not self.auth_passed:
             return True
         return False
+
+    @property
+    def has_fraud_indicators(self) -> bool:
+        return bool(self.brand_sender_mismatch) and bool(self.action_demand)
 
     def to_summary_dict(self) -> dict:
         return {
@@ -100,7 +176,10 @@ class SecuritySignals:
             "sender_discrepancy": self.sender_discrepancy,
             "suspicious_links": self.suspicious_links,
             "dangerous_attachments": self.dangerous_attachments,
+            "brand_sender_mismatch": self.brand_sender_mismatch,
+            "action_demand": self.action_demand,
             "has_objective_risk": self.has_objective_risk,
+            "has_fraud_indicators": self.has_fraud_indicators,
         }
 
     def to_prompt_text(self) -> str:
@@ -109,6 +188,8 @@ class SecuritySignals:
             f"- Coincidencia remitente/respuesta: {'DISCREPANCIA SOSPECHOSA' if self.sender_discrepancy else 'OK'}",
             f"- Enlaces sospechosos detectados: {', '.join(self.suspicious_links) if self.suspicious_links else 'Ninguno'}",
             f"- Adjuntos de riesgo: {', '.join(self.dangerous_attachments) if self.dangerous_attachments else 'Ninguno'}",
+            f"- Discrepancia entre marca citada y remitente: {'; '.join(self.brand_sender_mismatch) if self.brand_sender_mismatch else 'Ninguna'}",
+            f"- Peticiones de accion en el asunto: {', '.join(self.action_demand) if self.action_demand else 'Ninguna'}",
         ]
         return "\n".join(lines)
 
@@ -240,25 +321,77 @@ def find_dangerous_attachments(attachment_names: list[str] | None) -> list[str]:
     return dangerous
 
 
+def find_brand_sender_mismatch(
+    subject: str | None,
+    body_text: str | None,
+    from_domain: str | None,
+    known_brands: dict[str, list[str]] | None = None,
+) -> list[str]:
+    from_domain = (from_domain or "").strip().lower()
+    if not from_domain or _is_freemail(from_domain):
+        return []
+
+    brands = dict(KNOWN_BRANDS)
+    for brand, official in (known_brands or {}).items():
+        normalized = (brand or "").strip().lower()
+        if normalized:
+            brands[normalized] = official
+
+    text = _strip_accents(f"{subject or ''} {body_text or ''}")
+    domain_token = _domain_token(from_domain)
+    mismatches = []
+
+    for brand, official_domains in brands.items():
+        words = _brand_words(brand)
+        if not words or not re.search(r"\b" + r"[\s._\-]*".join(words) + r"\b", text):
+            continue
+        brand_token = "".join(words)
+        if brand_token and brand_token in domain_token:
+            continue
+        official = [(d or "").strip().lower() for d in (official_domains or [])]
+        if any(from_domain == d or from_domain.endswith("." + d) for d in official if d):
+            continue
+        mismatches.append(
+            f"El mensaje cita la marca '{brand}' pero el dominio del remitente "
+            f"'{from_domain}' no le corresponde"
+        )
+    return mismatches
+
+
+def find_action_demand(subject: str | None) -> list[str]:
+    text = _strip_accents(subject or "")
+    return [pattern for pattern in ACTION_DEMAND_PATTERNS if re.search(pattern, text)]
+
+
 def extract_security_signals(
     headers: dict[str, str | list[str]] | None,
     body_text: str | None = None,
     attachment_names: list[str] | None = None,
+    subject: str | None = None,
+    from_header: str | None = None,
+    known_brands: dict[str, list[str]] | None = None,
 ) -> SecuritySignals:
     headers = headers or {}
     spf, dkim, dmarc = parse_auth_headers(headers)
 
-    raw_from = ""
-    for k, v in headers.items():
-        if k.lower() == "from":
-            raw_from = str(v[0] if isinstance(v, (list, tuple)) else v)
-            break
+    raw_from = from_header or ""
+    if not raw_from:
+        for k, v in headers.items():
+            if k.lower() == "from":
+                raw_from = str(v[0] if isinstance(v, (list, tuple)) else v)
+                break
 
     raw_reply_to = ""
     for k, v in headers.items():
         if k.lower() == "reply-to":
             raw_reply_to = str(v[0] if isinstance(v, (list, tuple)) else v)
             break
+
+    if subject is None:
+        for k, v in headers.items():
+            if k.lower() == "subject":
+                subject = str(v[0] if isinstance(v, (list, tuple)) else v)
+                break
 
     from_addr = _normalize_address(raw_from)
     from_dom = _extract_domain(from_addr)
@@ -275,6 +408,8 @@ def extract_security_signals(
 
     suspicious_links = find_suspicious_links(body_text)
     dangerous_attachments = find_dangerous_attachments(attachment_names)
+    brand_sender_mismatch = find_brand_sender_mismatch(subject, body_text, from_dom, known_brands)
+    action_demand = find_action_demand(subject)
 
     return SecuritySignals(
         spf_status=spf,
@@ -287,4 +422,6 @@ def extract_security_signals(
         sender_discrepancy=sender_discrepancy,
         suspicious_links=suspicious_links,
         dangerous_attachments=dangerous_attachments,
+        brand_sender_mismatch=brand_sender_mismatch,
+        action_demand=action_demand,
     )
