@@ -31,11 +31,11 @@ class ConfigManager:
         return MailAssistantConfig(**data)
 
     def _initialize_prompts(self):
-        from .defaults import DEFAULT_GEMINI_PROMPT, DEFAULT_OLLAMA_PROMPT
+        from .defaults import DEFAULT_PROMPTS
         prompts_dir = self.config_path.parent / "prompts"
         prompts_dir.mkdir(parents=True, exist_ok=True)
 
-        for provider, content in [("gemini", DEFAULT_GEMINI_PROMPT), ("ollama", DEFAULT_OLLAMA_PROMPT)]:
+        for provider, content in DEFAULT_PROMPTS.items():
             default_file = prompts_dir / f"{provider}.default.txt"
             header = _HEADER_COMMENT.replace("{provider}", provider)
             default_file.write_text(header + content, encoding="utf-8")
@@ -63,8 +63,8 @@ class ConfigManager:
             cleaned = "\n".join(clean_lines).strip()
             if cleaned:
                 return cleaned
-        from .defaults import DEFAULT_GEMINI_PROMPT, DEFAULT_OLLAMA_PROMPT
-        return DEFAULT_GEMINI_PROMPT if provider == "gemini" else DEFAULT_OLLAMA_PROMPT
+        from .defaults import DEFAULT_OLLAMA_PROMPT, DEFAULT_PROMPTS
+        return DEFAULT_PROMPTS.get(provider, DEFAULT_OLLAMA_PROMPT)
 
     def get_prompt(self, provider: str) -> str:
         prompts_dir = self.config_path.parent / "prompts"

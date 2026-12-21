@@ -117,7 +117,7 @@ El asistente **no utiliza** directamente el archivo `config.yaml.example`. Este 
 Cuando ejecutas `mail-assistant configure`:
 1. El CLI te pedirá los datos de tu cuenta (nombre, servidor IMAP, puerto, etc.).
 2. Te pedirá de forma segura la contraseña del correo (IMAP).
-3. Elegirás el proveedor LLM: **Gemini** (Google) u **Ollama** (local).
+3. Elegirás el proveedor LLM: **Gemini** (Google), **Ollama** (local, generativo) u **Ollama Decision** (local, modelos de decisión como `nimble` o `clef`).
 4. Según el proveedor, se listarán los modelos disponibles (desde Google GenAI o desde tu instancia local de Ollama vía `/api/tags`) y podrás seleccionar uno mediante un menú interactivo. Si eliges Gemini, te pedirá la API Key de Gemini.
 5. Generará automáticamente tu archivo de configuración real en `~/.config/mail-assistant/config.yaml`.
 6. Guardará de forma segura tu contraseña de correo (y tu API Key de Gemini, si elegiste ese proveedor) en el **llavero del sistema** (`keyring`), garantizando que no queden expuestas en texto plano.
@@ -127,7 +127,7 @@ Si solo deseas cambiar el proveedor o el modelo sin alterar el resto de la confi
 ```bash
 mail-assistant configure --model-only
 ```
-Esto te permitirá cambiar entre Gemini y Ollama, actualizar la URL base (para Ollama) o la API Key (para Gemini), y seleccionar un nuevo modelo.
+Esto te permitirá cambiar entre Gemini, Ollama y Ollama Decision, actualizar la URL base (para Ollama y Ollama Decision) o la API Key (para Gemini), y seleccionar un nuevo modelo.
 
 Si deseas ajustar manualmente otras reglas técnicas (como palabras clave positivas/negativas, umbrales de puntuación, forzado a LLM o reintentos del LLM), puedes editar directamente tu archivo `~/.config/mail-assistant/config.yaml` tomando `config.yaml.example` como guía.
 
@@ -136,6 +136,7 @@ Parámetros recomendados del LLM en `config.yaml`:
 - `llm.max_retries`: número máximo de reintentos ante errores transitorios de Gemini (`503`/"Too busy", `429` o fallos de red). Default: `5`.
 - `llm.user_context`: instrucciones de clasificación personalizadas que se añaden al prompt base del proveedor.
 - `llm.ollama_format`: modo de salida para Ollama. Valores: `auto` (default), `schema`, `json`, `plain`.
+- `llm.decision_min_probability`: umbral mínimo de probabilidad del proveedor de decisión local `ollama-decision`. Si la probabilidad de la opción elegida queda por debajo del umbral, el correo se degrada a `DUDOSO`. Valores entre `0` y `1`. Default: `0.5`.
   - `auto`: prueba `schema -> json -> plain`.
   - `plain`: recomendado si tu modelo local no respeta `format` y devuelve vacío o JSON inválido.
 - `llm.body_preview_limit`: número de caracteres del cuerpo del correo que se envían al LLM para su clasificación. Default: `500`. Aumentarlo da más contexto pero consume más tokens y latencia.
@@ -150,9 +151,9 @@ Prompt por proveedor (externo y transparente):
 
 Los prompts de cada proveedor ya no están embebidos en el código. La aplicación los gestiona automáticamente:
 
-- En cada inicio se escriben (o sobrescriben) los archivos `gemini.default.txt` y `ollama.default.txt` en `~/.config/mail-assistant/prompts/`. Contienen el prompt oficial + una cabecera explicativa. **No edites estos archivos**, se regeneran en cada ejecución.
+- En cada inicio se escriben (o sobrescriben) los archivos `gemini.default.txt`, `ollama.default.txt` y `ollama-decision.default.txt` en `~/.config/mail-assistant/prompts/`. Contienen el prompt oficial + una cabecera explicativa. **No edites estos archivos**, se regeneran en cada ejecución.
 
-- Si deseas personalizar el prompt de un proveedor, crea `~/.config/mail-assistant/prompts/gemini.txt` o `~/.config/mail-assistant/prompts/ollama.txt` con el contenido que prefieras. El sistema lo usará automáticamente.
+- Si deseas personalizar el prompt de un proveedor, crea `~/.config/mail-assistant/prompts/gemini.txt`, `ollama.txt` u `ollama-decision.txt` con el contenido que prefieras. El sistema lo usará automáticamente.
 
 - Para **volver al prompt por defecto**, simplemente borra tu archivo `{provider}.txt`. El sistema usará el `.default.txt` automáticamente. Si también faltase ese, usará una constante en memoria como último recurso.
 

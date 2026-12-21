@@ -17,6 +17,7 @@ class LLMConfig(BaseModel):
     ollama_format: str = Field(default="auto")
     user_context: str | None = None
     body_preview_limit: int = Field(default=4096, ge=1)
+    decision_min_probability: float = Field(default=0.5, ge=0.0, le=1.0)
 
 class Thresholds(BaseModel):
     important: int
