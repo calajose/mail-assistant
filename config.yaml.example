@@ -4,12 +4,15 @@ account:
   port: 993
   folder: "INBOX"
 llm:
-  provider: "gemini" # O "ollama"
+  provider: "gemini" # "ollama" o "ollama-decision"
   model: "gemini-2.5-flash"
   max_retries: 5
   user_context: ""
   # ollama_base_url: "http://localhost:11434"
   # ollama_format: "auto" # auto | schema | json | plain
+  # Umbral del proveedor "ollama-decision": si la probabilidad de la opcion elegida
+  # queda por debajo del umbral, el correo se degrada a DUDOSO (valores entre 0 y 1)
+  # decision_min_probability: 0.5
 classifier_rules:
   score_thresholds:
     important: 60

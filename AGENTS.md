@@ -8,13 +8,13 @@ Proyecto Python modular para clasificacion de correos electronicos usando reglas
 mail_assistant/
   cli/          # Interfaz de linea de comandos (entrypoint: __main__.py:main)
   config/       # Gestion de configuracion y modelos Pydantic
-  llm/          # Proveedores LLM (Gemini, Ollama)
+  llm/          # Proveedores LLM (Gemini, Ollama, decision local con Ollama)
   imap/         # Cliente y modelos IMAP
   rules/        # Motor de reglas de clasificacion
   classifier/   # Servicio de clasificacion
   report/       # Generacion de reportes
   utils/        # Utilidades
-tests/          # pytest (131 tests, unitarios con monkeypatch)
+tests/          # pytest (264 tests, unitarios con monkeypatch; 231 de linea base + 33 del modulo de decision)
 ```
 
 ## Fase actual: mantenimiento y mejora

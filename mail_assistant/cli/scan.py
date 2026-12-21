@@ -10,6 +10,7 @@ from ..imap.client import MailClient, FolderNotFoundError, MailConnectionError
 from ..rules.engine import RuleEngine
 from ..llm.gemini import GeminiProvider
 from ..llm.ollama import OllamaProvider
+from ..llm.decision import OllamaDecisionProvider
 from ..classifier.service import ClassifierService
 from ..utils.progress import ConsoleScanReporter
 from ..utils.folders import folder_error_message
@@ -119,6 +120,23 @@ def run_scan(limit: int, no_llm: bool, folder: str | None, process_all: bool = F
                 user_context=user_context,
                 on_retry=reporter.llm_retry,
                 body_preview_limit=manager.config.llm.body_preview_limit,
+            )
+        elif manager.config.llm.provider == "ollama-decision":
+            if not (manager.config.llm.ollama_base_url or "").strip():
+                print(
+                    "Error: falta la URL base de Ollama para el proveedor de decisión. "
+                    "Ejecuta './run configure' para configurarla."
+                )
+                sys.exit(1)
+            llm = OllamaDecisionProvider(
+                base_url=manager.config.llm.ollama_base_url,
+                model=manager.config.llm.model,
+                prompt=prompt,
+                user_context=user_context,
+                body_preview_limit=manager.config.llm.body_preview_limit,
+                min_probability=manager.config.llm.decision_min_probability,
+                max_retries=manager.config.llm.max_retries,
+                on_retry=reporter.llm_retry,
             )
         else:
             print(f"Error: Proveedor LLM desconocido: {manager.config.llm.provider}")

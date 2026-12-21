@@ -37,6 +37,21 @@ def _prompt_int(label: str, current: int) -> int:
         return current
 
 
+def _prompt_float(label: str, current: float) -> float:
+    raw = input(f"{label} [{current}]: ").strip()
+    if not raw:
+        return current
+    try:
+        value = float(raw.replace(",", "."))
+    except ValueError:
+        print(f"Valor no valido ('{raw}'); se conserva {current}.")
+        return current
+    if not 0.0 <= value <= 1.0:
+        print(f"Valor fuera del intervalo 0-1; se conserva {current}.")
+        return current
+    return value
+
+
 def _prompt_list(label: str, current: list[str]) -> list[str]:
     shown = ", ".join(current) if current else ""
     suffix = f" [{shown}]" if shown else ""
@@ -88,10 +103,11 @@ def _ask_provider(current: str) -> str:
     print("\nProveedores disponibles:")
     print("1) Gemini (Google)")
     print("2) Ollama (Local)")
-    choice = input(f"Selecciona un proveedor (1-2, Enter = actual [{current}]): ").strip()
+    print("3) Ollama Decision (Local)")
+    choice = input(f"Selecciona un proveedor (1-3, Enter = actual [{current}]): ").strip()
     if not choice:
         return current
-    return "ollama" if choice == "2" else "gemini"
+    return {"1": "gemini", "2": "ollama", "3": "ollama-decision"}.get(choice, "gemini")
 
 
 def _list_ollama_models(base_url: str) -> list[str]:
@@ -159,7 +175,7 @@ def _run_model_only(config_file: Path):
     ollama_base_url = llm_data.get("ollama_base_url", "http://localhost:11434")
     gemini_api_key = None
 
-    if provider == "ollama":
+    if provider in ("ollama", "ollama-decision"):
         if provider != current_provider:
             raw = input(f"URL base de Ollama (por defecto {ollama_base_url}): ").strip()
             ollama_base_url = raw or ollama_base_url
@@ -175,11 +191,16 @@ def _run_model_only(config_file: Path):
     llm_data["provider"] = provider
     llm_data["model"] = selected_model
     # A-09 / P17: no se restablece max_retries ni el resto de parametros LLM.
-    if provider == "ollama":
+    if provider in ("ollama", "ollama-decision"):
         llm_data["ollama_base_url"] = ollama_base_url
     else:
         llm_data.pop("ollama_base_url", None)
         llm_data.pop("ollama_format", None)
+    if provider == "ollama-decision":
+        llm_data["decision_min_probability"] = _prompt_float(
+            "Umbral minimo de probabilidad de la decision",
+            llm_data.get("decision_min_probability", 0.5),
+        )
 
     with open(config_file, "w") as f:
         yaml.dump(config_data, f)
@@ -218,7 +239,7 @@ def _run_full(config_file: Path):
     ollama_base_url = existing_llm.get("ollama_base_url", "http://localhost:11434")
     gemini_api_key = None
 
-    if provider == "ollama":
+    if provider in ("ollama", "ollama-decision"):
         raw = input(f"URL base de Ollama (por defecto {ollama_base_url}): ").strip()
         ollama_base_url = raw or ollama_base_url
         models = _list_ollama_models(ollama_base_url)
@@ -230,6 +251,13 @@ def _run_full(config_file: Path):
 
     current_model = existing_llm.get("model") or models[0]
     selected_model = _ask_models(models, current_model)
+
+    min_probability = existing_llm.get("decision_min_probability", 0.5)
+    if provider == "ollama-decision":
+        min_probability = _prompt_float(
+            "Umbral minimo de probabilidad de la decision",
+            min_probability,
+        )
 
     print("\nReglas de clasificacion (Enter para conservar el valor actual):")
     whitelist = _prompt_list("Dominios de lista blanca", existing_rules.get("whitelist_domains") or [])
@@ -261,6 +289,7 @@ def _run_full(config_file: Path):
             ollama_format=existing_llm.get("ollama_format", "auto"),
             user_context=existing_llm.get("user_context"),
             body_preview_limit=body_limit,
+            decision_min_probability=min_probability,
         ),
         classifier_rules=ClassifierRules(
             score_thresholds=Thresholds(important=important, discard=discard),

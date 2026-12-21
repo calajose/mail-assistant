@@ -94,3 +94,21 @@ DEFAULT_OLLAMA_PROMPT = (
     "La explicacion debe ser breve, en espanol y, si category es PELIGROSO,\n"
     "debe detallar los indicios observados.\n"
 )
+
+DEFAULT_OLLAMA_DECISION_PROMPT = (
+    "Decide la categoria del correo a partir del estado proporcionado "
+    "(asunto, remitente, senales de seguridad, vista previa del cuerpo y contexto del usuario).\n"
+    "\n"
+    "- IMPORTANTE: correo legitimo que exige atencion o accion del usuario.\n"
+    "- PELIGROSO: fraude, phishing o amenaza que debe tratarse como riesgo.\n"
+    "- DESCARTABLE: sin valor para el usuario; publicidad, boletines y avisos automaticos.\n"
+    "- DUDOSO: no hay evidencia suficiente para decidir con confianza.\n"
+    "\n"
+    "Elige una sola categoria."
+)
+
+DEFAULT_PROMPTS = {
+    "gemini": DEFAULT_GEMINI_PROMPT,
+    "ollama": DEFAULT_OLLAMA_PROMPT,
+    "ollama-decision": DEFAULT_OLLAMA_DECISION_PROMPT,
+}
