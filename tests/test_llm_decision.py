@@ -367,7 +367,12 @@ def test_ask_provider_ofrece_tres_opciones(monkeypatch):
 def test_configure_model_only_configura_el_proveedor_de_decision(tmp_path, monkeypatch):
     config_file = write_config(tmp_path)
     monkeypatch.setattr(
-        configure, "_list_ollama_models", lambda base_url: ["nimble", "clef"]
+        configure,
+        "_list_ollama_models",
+        lambda base_url: [
+            {"name": "nimble", "capabilities": ["decision"]},
+            {"name": "clef", "capabilities": ["decision"]},
+        ],
     )
     answers = iter(["3", "", "1", "0.6"])
     monkeypatch.setattr("builtins.input", lambda *args: next(answers))
@@ -384,7 +389,12 @@ def test_configure_model_only_configura_el_proveedor_de_decision(tmp_path, monke
 def test_configure_rechaza_umbral_fuera_de_rango(tmp_path, monkeypatch):
     config_file = write_config(tmp_path)
     monkeypatch.setattr(
-        configure, "_list_ollama_models", lambda base_url: ["nimble", "clef"]
+        configure,
+        "_list_ollama_models",
+        lambda base_url: [
+            {"name": "nimble", "capabilities": ["decision"]},
+            {"name": "clef", "capabilities": ["decision"]},
+        ],
     )
     answers = iter(["3", "", "1", "1.5", ""])
     monkeypatch.setattr("builtins.input", lambda *args: next(answers))
@@ -430,3 +440,158 @@ def test_scan_rechaza_url_base_vacia_con_mensaje_claro(monkeypatch, capsys):
 
     assert excinfo.value.code == 1
     assert "falta la URL base" in capsys.readouterr().out
+
+
+# --- Spec 018: filtrado del listado de modelos por tipo de proveedor ---
+
+CATALOGO_MIXTO = [
+    {"name": "tev1:latest", "capabilities": ["decision"]},
+    {"name": "qwen3.5:latest", "capabilities": ["completion", "vision"]},
+    {"name": "clef-hibrido", "capabilities": ["decision", "completion"]},
+    {"name": "sin-info"},
+    {"name": "qwen3-embedding:0.6b", "capabilities": ["embedding"]},
+]
+
+
+def test_listado_decision_solo_muestra_modelos_de_decision(tmp_path, monkeypatch, capsys):
+    config_file = write_config(tmp_path)
+    monkeypatch.setattr(
+        configure, "_list_ollama_models", lambda base_url: [dict(e) for e in CATALOGO_MIXTO]
+    )
+    answers = iter(["3", "", "1", "0.6"])
+    monkeypatch.setattr("builtins.input", lambda *args: next(answers))
+
+    configure._run_model_only(config_file)
+
+    salida = capsys.readouterr().out
+    assert "tev1:latest" in salida
+    assert "clef-hibrido" in salida
+    assert "sin-info" in salida
+    assert "qwen3.5:latest" not in salida
+    assert "qwen3-embedding:0.6b" not in salida
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert data["llm"]["provider"] == "ollama-decision"
+    assert data["llm"]["model"] == "tev1:latest"
+
+
+def test_enter_conserva_el_modelo_actual_auque_no_figue_en_la_lista(tmp_path, monkeypatch):
+    config_file = write_config(tmp_path)
+    monkeypatch.setattr(
+        configure,
+        "_list_ollama_models",
+        lambda base_url: [{"name": "tev1:latest", "capabilities": ["decision"]}],
+    )
+    answers = iter(["3", "", "", "0.6"])
+    monkeypatch.setattr("builtins.input", lambda *args: next(answers))
+
+    configure._run_model_only(config_file)
+
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert data["llm"]["model"] == "gemini-2.5-flash"
+
+
+def test_listado_ollama_solo_muestra_modelos_generativos(tmp_path, monkeypatch, capsys):
+    config_file = write_config(tmp_path)
+    monkeypatch.setattr(
+        configure, "_list_ollama_models", lambda base_url: [dict(e) for e in CATALOGO_MIXTO]
+    )
+    answers = iter(["2", "", "1"])
+    monkeypatch.setattr("builtins.input", lambda *args: next(answers))
+
+    configure._run_model_only(config_file)
+
+    salida = capsys.readouterr().out
+    assert "qwen3.5:latest" in salida
+    assert "clef-hibrido" in salida
+    assert "sin-info" in salida
+    assert "tev1:latest" not in salida
+    assert "qwen3-embedding:0.6b" not in salida
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert data["llm"]["provider"] == "ollama"
+    assert data["llm"]["model"] == "qwen3.5:latest"
+
+
+def test_catalogo_sin_capacidades_muestra_todo_con_aviso(tmp_path, monkeypatch, capsys):
+    config_file = write_config(tmp_path)
+    monkeypatch.setattr(
+        configure,
+        "_list_ollama_models",
+        lambda base_url: [{"name": "llama3"}, {"name": "mistral"}],
+    )
+    answers = iter(["3", "", "1", "0.6"])
+    monkeypatch.setattr("builtins.input", lambda *args: next(answers))
+
+    configure._run_model_only(config_file)
+
+    salida = capsys.readouterr().out
+    assert (
+        "Aviso: el servidor no informa del tipo de cada modelo; "
+        "se muestran todos los modelos disponibles."
+    ) in salida
+    assert "llama3" in salida
+    assert "mistral" in salida
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert data["llm"]["model"] == "llama3"
+
+
+def test_sin_modelos_de_decision_informa_y_permite_entrada_manual(tmp_path, monkeypatch, capsys):
+    config_file = write_config(tmp_path)
+    monkeypatch.setattr(
+        configure,
+        "_list_ollama_models",
+        lambda base_url: [{"name": "qwen3.5:latest", "capabilities": ["completion"]}],
+    )
+    answers = iter(["3", "", "1", "mi-modelo", "0.6"])
+    monkeypatch.setattr("builtins.input", lambda *args: next(answers))
+
+    configure._run_model_only(config_file)
+
+    salida = capsys.readouterr().out
+    assert (
+        "No hay modelos de decisión instalados en el servidor. "
+        "Puedes especificar el nombre del modelo manualmente."
+    ) in salida
+    assert "1) Especificar otro modelo..." in salida
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert data["llm"]["model"] == "mi-modelo"
+
+
+def test_sin_modelos_generativos_informa_y_permite_entrada_manual(tmp_path, monkeypatch, capsys):
+    config_file = write_config(tmp_path)
+    monkeypatch.setattr(
+        configure,
+        "_list_ollama_models",
+        lambda base_url: [{"name": "tev1:latest", "capabilities": ["decision"]}],
+    )
+    answers = iter(["2", "", "1", "otro-modelo"])
+    monkeypatch.setattr("builtins.input", lambda *args: next(answers))
+
+    configure._run_model_only(config_file)
+
+    salida = capsys.readouterr().out
+    assert (
+        "No hay modelos generativos instalados en el servidor. "
+        "Puedes especificar el nombre del modelo manualmente."
+    ) in salida
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert data["llm"]["model"] == "otro-modelo"
+
+
+def test_servidor_inaccesible_conserva_el_comportamiento_actual(tmp_path, monkeypatch, capsys):
+    config_file = write_config(tmp_path)
+
+    def sin_conexion(*args, **kwargs):
+        raise RuntimeError("sin conexion")
+
+    monkeypatch.setattr("httpx.get", sin_conexion)
+    answers = iter(["3", "", "1", "0.6"])
+    monkeypatch.setattr("builtins.input", lambda *args: next(answers))
+
+    configure._run_model_only(config_file)
+
+    salida = capsys.readouterr().out
+    assert "No se pudieron obtener modelos de Ollama" in salida
+    assert "llama3" in salida
+    assert "mistral" in salida
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    assert data["llm"]["model"] == "llama3"

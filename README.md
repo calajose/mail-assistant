@@ -13,6 +13,11 @@ Asistente de correo local y modular que clasifica correos electrónicos usando r
 - Arquitectura extensible de proveedores LLM
 - Generación de reportes detallados en Markdown
 - Listado de carpetas del servidor y resolución de nombres de carpeta con sugerencias si no existen
+- Listado de modelos de Ollama filtrado por tipo según el proveedor: solo modelos de decisión con Ollama Decision y solo modelos generativos con Ollama, con avisos claros y entrada manual cuando no hay candidatos
+
+## Historial de cambios
+
+El histórico de versiones se documenta en [CHANGELOG.md](CHANGELOG.md) y en las [releases de GitHub](https://github.com/calajose/mail-assistant/releases).
 
 ## Instalación
 
@@ -118,7 +123,7 @@ Cuando ejecutas `mail-assistant configure`:
 1. El CLI te pedirá los datos de tu cuenta (nombre, servidor IMAP, puerto, etc.).
 2. Te pedirá de forma segura la contraseña del correo (IMAP).
 3. Elegirás el proveedor LLM: **Gemini** (Google), **Ollama** (local, generativo) u **Ollama Decision** (local, modelos de decisión como `nimble` o `clef`).
-4. Según el proveedor, se listarán los modelos disponibles (desde Google GenAI o desde tu instancia local de Ollama vía `/api/tags`) y podrás seleccionar uno mediante un menú interactivo. Si eliges Gemini, te pedirá la API Key de Gemini.
+4. Según el proveedor, se listarán los modelos disponibles (desde Google GenAI o desde tu instancia local de Ollama vía `/api/tags`) y podrás seleccionar uno mediante un menú interactivo. Con los proveedores locales, el listado se acota al tipo de modelo que necesita cada uno: solo modelos de decisión con **Ollama Decision** y solo modelos generativos con **Ollama**. Los modelos de tipo indeterminado se muestran en ambos listados y, si el servidor no informa del tipo, se muestran todos con un aviso; si no hay ningún modelo del tipo requerido, se avisa y puedes escribir su nombre manualmente. Si eliges Gemini, te pedirá la API Key de Gemini.
 5. Generará automáticamente tu archivo de configuración real en `~/.config/mail-assistant/config.yaml`.
 6. Guardará de forma segura tu contraseña de correo (y tu API Key de Gemini, si elegiste ese proveedor) en el **llavero del sistema** (`keyring`), garantizando que no queden expuestas en texto plano.
 
