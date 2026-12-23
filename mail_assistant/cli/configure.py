@@ -3,6 +3,7 @@ import yaml
 from pathlib import Path
 from ..config.manager import ConfigManager
 from ..config.models import MailAssistantConfig, AccountConfig, LLMConfig, ClassifierRules, Thresholds
+from ..utils.model_catalog import visible_models
 
 LEGACY_BODY_PREVIEW_LIMIT = 500
 MODERN_BODY_PREVIEW_LIMIT = 4096
@@ -84,7 +85,10 @@ def _ask_models(models: list[str], current: str) -> str:
     print(f"{len(models) + 1}) Especificar otro modelo...")
 
     try:
-        choice = input(f"Selecciona un modelo (1-{len(models) + 1}, Enter = actual [{current}]): ").strip()
+        opciones = f"1-{len(models) + 1}"
+        if current:
+            opciones += f", Enter = actual [{current}]"
+        choice = input(f"Selecciona un modelo ({opciones}): ").strip()
         if not choice:
             return current
         choice_idx = int(choice)
@@ -110,16 +114,22 @@ def _ask_provider(current: str) -> str:
     return {"1": "gemini", "2": "ollama", "3": "ollama-decision"}.get(choice, "gemini")
 
 
-def _list_ollama_models(base_url: str) -> list[str]:
+def _list_ollama_models(base_url: str) -> list[dict]:
     print("Obteniendo modelos de Ollama...")
     try:
         import httpx
         response = httpx.get(f"{base_url}/api/tags")
         response.raise_for_status()
-        return [m["name"] for m in response.json().get("models", [])]
+        return [
+            {"name": m["name"], "capabilities": m.get("capabilities")}
+            for m in response.json().get("models", [])
+        ]
     except Exception as exc:
         print(f"No se pudieron obtener modelos de Ollama: {exc}")
-        return ["llama3", "mistral"]
+        return [
+            {"name": "llama3", "capabilities": None},
+            {"name": "mistral", "capabilities": None},
+        ]
 
 
 def _list_gemini_models(api_key: str) -> list[str]:
@@ -179,14 +189,17 @@ def _run_model_only(config_file: Path):
         if provider != current_provider:
             raw = input(f"URL base de Ollama (por defecto {ollama_base_url}): ").strip()
             ollama_base_url = raw or ollama_base_url
-        models = _list_ollama_models(ollama_base_url)
+        entries = _list_ollama_models(ollama_base_url)
+        models, aviso = visible_models(entries, provider)
+        if aviso:
+            print(aviso)
     else:
         gemini_api_key = manager.get_gemini_api_key()
         if not gemini_api_key or provider != current_provider:
             gemini_api_key = getpass.getpass("API Key de Gemini: ")
         models = _list_gemini_models(gemini_api_key)
 
-    selected_model = _ask_models(models, llm_data.get("model", models[0]))
+    selected_model = _ask_models(models, llm_data.get("model", models[0] if models else ""))
 
     llm_data["provider"] = provider
     llm_data["model"] = selected_model
@@ -242,14 +255,17 @@ def _run_full(config_file: Path):
     if provider in ("ollama", "ollama-decision"):
         raw = input(f"URL base de Ollama (por defecto {ollama_base_url}): ").strip()
         ollama_base_url = raw or ollama_base_url
-        models = _list_ollama_models(ollama_base_url)
+        entries = _list_ollama_models(ollama_base_url)
+        models, aviso = visible_models(entries, provider)
+        if aviso:
+            print(aviso)
     else:
         gemini_api_key = _existing_gemini_key()
         if not gemini_api_key:
             gemini_api_key = getpass.getpass("API Key de Gemini: ")
         models = _list_gemini_models(gemini_api_key)
 
-    current_model = existing_llm.get("model") or models[0]
+    current_model = existing_llm.get("model") or (models[0] if models else "")
     selected_model = _ask_models(models, current_model)
 
     min_probability = existing_llm.get("decision_min_probability", 0.5)
